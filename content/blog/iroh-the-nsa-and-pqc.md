@@ -35,7 +35,7 @@ The identity, which relies on signatures, has no impact on past connections, as 
 
 ### How the wire is encrypted - TLS 1.3 Key Exchanges
 
-This part we already know how to do. We can start enabling `X25519MLKEM768` as the default and preferred key exchange in TLS for both relays and direct connections. This configuration will be fully backwards compatible to begin with, as older clients will use the currently deployed default. For those wanting to enforce the new key exchange, it will be possible to do so when configuring an Endpoint.
+For this part we've already implemented post-quantum support. The next step is to start enabling `X25519MLKEM768` as the default and preferred key exchange in TLS for both relays and direct connections. This configuration will be fully backwards compatible to begin with, as older clients will use the currently deployed default. For those wanting to enforce the new key exchange, it will be possible to do so when configuring an Endpoint.
 
 Our choice here follows [RFC 10024][rfc10024] and runs a hybrid exchange of X25519 and ML-KEM-768, which relies on at least one of them to be secure. This means in all cases this is at least as secure as what `iroh` offers today.
 
