@@ -1,5 +1,5 @@
 +++
-title = "`iroh`, the NSA and PQC"
+title = "iroh, the NSA and PQC"
 description = "What the recent lattice research and NSA advisory mean for iroh, and our plan for post-quantum TLS and identities"
 date = "2026-12-03"
 author = "dig"
