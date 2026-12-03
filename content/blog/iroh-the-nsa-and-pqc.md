@@ -6,7 +6,7 @@ author = "dig"
 social_image = ""
 +++
 
-In the past few days the world of cryptography has been chaotic, to say the least. From wild speculations to reasonable arguments, we have seen everything.
+We've been watching the world of cryptography change rapidly over the past few days. 
 
 As stewards of a technology that promises encrypted and authenticated connections, you have put your trust in us to see through the chaos and deliver technology that is ergonomic, fast, and secure.
 
