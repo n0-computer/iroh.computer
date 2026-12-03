@@ -20,7 +20,7 @@ The inclusion of EdDSA and curves below P-384 in the advisory ("algorithms not a
 
 This means there is no **known practical attack** on `iroh`'s security today.
 
-But let's be clear, `iroh` has to adapt to this new post-quantum world. We have been thinking about [this for a while][pq-post], but changing our encryption and identity schemes is not just costly in performance and in engineering time, but also costs something for you to upgrade. It's time, though, so we are going to work at a measured pace and with deliberate focus to bring a fully post-quantum secure `iroh` to you all.
+But let’s be clear, iroh needs a plan for a possible future where `Curve25519` is broken. We have been thinking about [this for a while][pq-post], but changing our encryption and identity schemes is not just costly in performance and in engineering time, but also costs something for you to upgrade. It's time, though, so we are going to work at a measured pace and with deliberate focus to bring a fully post-quantum secure `iroh` to you all.
 
 Luckily we are not alone here, and one of our forerunners, WireGuard, has [begun investigating a v2][wireguard] for the same reasons.
 
