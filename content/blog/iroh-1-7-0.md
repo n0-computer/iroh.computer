@@ -1,0 +1,137 @@
++++
+title = "iroh 1.7.0 - Post-Quantum by Default"
+description = "Release of iroh v1.7.0, alongside noq v1.7.0"
+date = "2026-12-08"
+author = "ramfox"
+social_image = ""
++++
+
+Welcome to a new release of `iroh`, a modular networking stack in Rust, for building direct connections between devices.
+
+The NSA said "jump" and here we are, speeding up our move to post-quantum cryptography. While it's unclear what the actual issues are (what is affected? how affected is it?), it's clear that switching to hybrid keys for key exchange is expected. 
+
+1.7.0 is the first step outlined by our previous [post-quantum keys post][pqc-post]: `iroh` now prefers a post-quantum key exchange by default, in every build, including the `iroh-relay` and `iroh-dns-server`.
+
+This post covers what changed, how to check or enforce it in your app, how we recommend building your relays and DNS servers, and 2.0 plan updates.
+
+## Post-Quantum Key Exchange by Default
+
+Until now, `iroh` used `X25519` as its preferred TLS key exchange. You could opt in to the hybrid `X25519MLKEM768` exchange, as we [described earlier][pq-handshakes], but only by switching to the `aws-lc-rs` crypto backend, which needs a C toolchain and doesn't build for the browser.
+
+In 1.7.0, `iroh` prefers `X25519MLKEM768` out of the box. It's a hybrid of `X25519` and ML-KEM-768 ([RFC 10024][rfc10024]), so it's at least as secure as what `iroh` offered before. This is the part that protects against "harvest now, decrypt later": traffic recorded today can't be decrypted later by someone with a quantum computer.
+
+To make this work without `aws-lc-rs`, `noq` gained a pure Rust `X25519MLKEM768` key exchange for the `ring` backend, using the RustCrypto `ml-kem` crate. `iroh` turns it on with a new `tls-ring-ml-kem` feature, which replaces `tls-ring` in the default features.
+
+This is backwards compatible. A 1.7.0 endpoint offers both the hybrid and the plain `X25519` key shares, so it can still connect to older endpoints, relays and DNS servers without an extra round trip. Older endpoints connecting to a 1.7.0 endpoint keep using `X25519`.
+
+There is a cost. The post-quantum key share adds around 1KiB to the handshake, so the `ClientHello` no longer fits in a single QUIC packet. On a path with 100ms round trip time, our simulations put the handshake at around 134ms, up from 107ms. However, there are no extra round trips.
+
+See [PR #4757], [PR #4760] and [noq PR #937] for more details.
+
+### Rejected Handshakes No Longer Hang
+
+A `ClientHello` that spans two packets exposed a bug in `noq`. When a server rejected it, for example because the two sides had no ALPN in common, it never sent a close. Instead of an error, the client waited until its idle timeout. You could already hit this with a long list of ALPNs, but with the post-quantum key share every `ClientHello` spans two packets.
+
+`noq` 1.7.0 now sends the close, so the client gets the error right away. Thanks to contributor [shubham-kaushal][sk] for reporting it with a test and a fix. See [noq#892] for more details.
+
+### Checking the Key Exchange
+
+The new `Connection::key_exchange_group` returns the key exchange group negotiated for a connection:
+
+```rust
+let conn = endpoint.connect(addr, ALPN).await?;
+tracing::info!(group = ?conn.key_exchange_group(), "connected");
+```
+
+Use it for logging, metrics, and tests. If you need to *guarantee* a post-quantum connection, don't check this after the fact, restrict the key exchange instead.
+
+### Requiring Post-Quantum
+
+To require `X25519MLKEM768`, give the endpoint a crypto provider that only offers that group:
+
+```rust
+use std::sync::Arc;
+
+use iroh::{Endpoint, endpoint::presets};
+use rustls::crypto::{CryptoProvider, aws_lc_rs};
+
+let provider = CryptoProvider {
+    kx_groups: vec![aws_lc_rs::kx_group::X25519MLKEM768],
+    ..aws_lc_rs::default_provider()
+};
+let endpoint = Endpoint::builder(presets::N0)
+    .crypto_provider(Arc::new(provider))
+    .bind()
+    .await?;
+```
+
+This applies to every TLS connection the endpoint makes: to other endpoints, but also to relays and DNS servers. Any that don't support the group will fail the handshake. So, only do this once all the endpoints and servers you talk to are on 1.7.0.
+
+### Feature Flag Changes
+
+- `tls-ring-ml-kem` is new, on by default, and implies `tls-ring`. If you build with `default-features = false` and `tls-ring`, you keep the classical `X25519` exchange. Add `tls-ring-ml-kem` to get the hybrid one.
+- `tls-aws-lc-rs` now prefers the post-quantum exchange as well.
+- If both `tls-ring` and `tls-aws-lc-rs` are enabled, `iroh` and `iroh-relay` now use `aws-lc-rs`. Before, `ring` won.
+
+## Building Your Relays and DNS Servers
+
+If you run your own servers, upgrade them to 1.7.0 so they can offer the hybrid exchange to your endpoints.
+
+### `iroh-relay`
+
+The relay binary used to hard-code `ring`, so it could only ever use `X25519`, no matter which features you built it with. It now uses the same default provider as the library, and prefers `X25519MLKEM768` on its HTTPS listener and for its outbound HTTPS calls, such as access control callbacks. Thanks to [w3irdrobot][w3irdrobot] for raising this in [#4747].
+
+The default build works. We recommend building relays with `aws-lc-rs`, which is faster:
+
+```
+cargo build \
+  --profile optimized-release \
+  --package iroh-relay \
+  --features server,tls-aws-lc-rs
+```
+
+`aws-lc-rs` needs a C toolchain to build.
+
+### `iroh-dns-server`
+
+TODO
+
+### n0's Public Servers
+
+n0's public servers have been updated to use `X25519MLKEM768`.
+
+## Other Fixes
+
+- `IncomingZeroRttConnection::handshake_completed()` could return `Ok` on a resumed session even when the connection was lost before the client finished the handshake. It now returns an error, and `EndpointHooks::after_handshake` no longer runs for those connections. See [PR #4742].
+
+## The Road to 2.0
+
+The key exchange protects the contents of your connections. The other half is identity: an `EndpointId` is an `Ed25519` public key, and a break there would let someone impersonate an endpoint. It doesn't put past traffic at risk the way a broken key exchange does, but it still has to change, and changing it is a breaking change. That's `iroh` 2.0.
+
+What we know so far:
+- We want to keep `EndpointId`s small and easy to work with, but post-quantum public keys are much larger.
+- Likely this means that `EndpointId`s will be the hash of some combination between an `Ed25519` and a `MLDSA` key, so they stay 32 bytes.
+- We are unsure how much interop `iroh` 1.0 and 2.0 endpoints will have with each other.
+
+## What's Next?
+
+xxx: further 1.7.x patch releases, and when we expect to share a concrete 2.0 proposal.
+
+As always, the full set of changes is in the [changelog].
+
+See you at the next release, and keep [filing](https://github.com/n0-computer/iroh/issues) those bugs!
+
+[pqc-post]: /blog/iroh-the-nsa-and-pqc
+[pq-handshakes]: /blog/iroh-post-quantum-handshakes
+[rfc10024]: https://datatracker.ietf.org/doc/rfc10024/
+[PR #4742]: https://github.com/n0-computer/iroh/pull/4742
+[PR #4757]: https://github.com/n0-computer/iroh/pull/4757
+[PR #4760]: https://github.com/n0-computer/iroh/pull/4760
+[noq PR #937]: https://github.com/n0-computer/noq/pull/937
+[noq#892]: https://github.com/n0-computer/noq/issues/892
+[#3849]: https://github.com/n0-computer/iroh/issues/3849
+[#4745]: https://github.com/n0-computer/iroh/issues/4745
+[#4747]: https://github.com/n0-computer/iroh/issues/4747
+[w3irdrobot]: https://github.com/w3irdrobot
+[sk]: https://github.com/shubham-kaushal
+[changelog]: https://github.com/n0-computer/iroh/releases/tag/v1.7.0
