@@ -1,6 +1,6 @@
 +++
-title = "iroh 1.7.0 - Post-Quantum by Default"
-description = "Release of iroh v1.7.0, alongside noq v1.7.0"
+title = "iroh 1.7.0 - Post-Quantum Key Exchange by Default"
+description = "Release of iroh v1.7.0, alongside noq v1.7.0: protecting connections against store-now-decrypt-later by default"
 date = "2026-12-08"
 author = "ramfox"
 social_image = ""
@@ -8,7 +8,7 @@ social_image = ""
 
 Welcome to a new release of `iroh`, a modular networking stack in Rust, for building direct connections between devices.
 
-The NSA said "jump" and here we are, speeding up our move to post-quantum cryptography. While it's unclear what the actual issues are (what is affected? how affected is it?), it's clear that switching to hybrid keys for key exchange is expected. 
+The NSA said "jump" and here we are, speeding up our move to post-quantum cryptography. While it's unclear what the actual issues are (what is affected? how affected is it?), it's clear that switching to hybrid keys for key exchange is a sensible move.
 
 1.7.0 is the first step outlined by our previous [post-quantum keys post][pqc-post]: `iroh` now prefers a post-quantum key exchange by default, in every build, including the `iroh-relay` and `iroh-dns-server`.
 
@@ -18,7 +18,7 @@ This post covers what changed, how to check or enforce it in your app, how we re
 
 Until now, `iroh` used `X25519` as its preferred TLS key exchange. You could opt in to the hybrid `X25519MLKEM768` exchange, as we [described earlier][pq-handshakes], but only by switching to the `aws-lc-rs` crypto backend, which needs a C toolchain and doesn't build for the browser.
 
-In 1.7.0, `iroh` prefers `X25519MLKEM768` out of the box. It's a hybrid of `X25519` and ML-KEM-768 ([RFC 10024][rfc10024]), so it's at least as secure as what `iroh` offered before. This is the part that protects against "harvest now, decrypt later": traffic recorded today can't be decrypted later by someone with a quantum computer.
+In 1.7.0, `iroh` prefers `X25519MLKEM768` out of the box. It's a hybrid of `X25519` and ML-KEM-768 ([RFC 10024][rfc10024]), so it's at least as secure as what `iroh` offered before. This is the part that protects against "harvest now, decrypt later": traffic recorded today can't be decrypted later by someone with a quantum computer, or by a future weakness in `X25519`.
 
 To make this work without `aws-lc-rs`, `noq` gained a pure Rust `X25519MLKEM768` key exchange for the `ring` backend, using the RustCrypto `ml-kem` crate. `iroh` turns it on with a new `tls-ring-ml-kem` feature, which replaces `tls-ring` in the default features.
 
@@ -34,36 +34,31 @@ A `ClientHello` that spans two packets exposed a bug in `noq`. When a server rej
 
 `noq` 1.7.0 now sends the close, so the client gets the error right away. Thanks to contributor [shubham-kaushal][sk] for reporting it with a test and a fix. See [noq#892] for more details.
 
-### Checking the Key Exchange
-
-The new `Connection::key_exchange_group` returns the key exchange group negotiated for a connection:
-
-```rust
-let conn = endpoint.connect(addr, ALPN).await?;
-tracing::info!(group = ?conn.key_exchange_group(), "connected");
-```
-
-Use it for logging, metrics, and tests. If you need to *guarantee* a post-quantum connection, don't check this after the fact, restrict the key exchange instead.
-
 ### Requiring Post-Quantum
 
-To require `X25519MLKEM768`, give the endpoint a crypto provider that only offers that group:
+To require `X25519MLKEM768`, give the endpoint a crypto provider that only offers that group. With the default `ring` backend, the group comes from `noq`, so add `noq` as a dependency with the `ring-ml-kem` feature:
+
+```toml
+noq = { version = "1.7", features = ["ring-ml-kem"] }
+```
 
 ```rust
 use std::sync::Arc;
 
 use iroh::{Endpoint, endpoint::presets};
-use rustls::crypto::{CryptoProvider, aws_lc_rs};
+use rustls::crypto::{CryptoProvider, ring};
 
 let provider = CryptoProvider {
-    kx_groups: vec![aws_lc_rs::kx_group::X25519MLKEM768],
-    ..aws_lc_rs::default_provider()
+    kx_groups: vec![noq::crypto::rustls::X25519MLKEM768],
+    ..ring::default_provider()
 };
 let endpoint = Endpoint::builder(presets::N0)
     .crypto_provider(Arc::new(provider))
     .bind()
     .await?;
 ```
+
+With `aws-lc-rs`, use `aws_lc_rs::kx_group::X25519MLKEM768` and `aws_lc_rs::default_provider()` instead.
 
 This applies to every TLS connection the endpoint makes: to other endpoints, but also to relays and DNS servers. Any that don't support the group will fail the handshake. So, only do this once all the endpoints and servers you talk to are on 1.7.0.
 
@@ -108,6 +103,10 @@ n0's public servers have been updated to use `X25519MLKEM768`.
 
 The key exchange protects the contents of your connections. The other half is identity: an `EndpointId` is an `Ed25519` public key, and a break there would let someone impersonate an endpoint. It doesn't put past traffic at risk the way a broken key exchange does, but it still has to change, and changing it is a breaking change. That's `iroh` 2.0.
 
+This is less urgent than the key exchange. Post-quantum key exchange already covers the most pressing threat (harvest now, decrypt later). And `EndpointId`s tend to be much shorter-lived than, say, the keys behind a crypto wallet, so they're less exposed to an attack that's years away.
+
+Still, we expect 2.0 very soon. It will contain the identity change and nothing else. Anything we had planned for 2.0 before now moves to 3.0.
+
 What we know so far:
 - We want to keep `EndpointId`s small and easy to work with, but post-quantum public keys are much larger.
 - Likely this means that `EndpointId`s will be the hash of some combination between an `Ed25519` and a `MLDSA` key, so they stay 32 bytes.
@@ -129,8 +128,6 @@ See you at the next release, and keep [filing](https://github.com/n0-computer/ir
 [PR #4760]: https://github.com/n0-computer/iroh/pull/4760
 [noq PR #937]: https://github.com/n0-computer/noq/pull/937
 [noq#892]: https://github.com/n0-computer/noq/issues/892
-[#3849]: https://github.com/n0-computer/iroh/issues/3849
-[#4745]: https://github.com/n0-computer/iroh/issues/4745
 [#4747]: https://github.com/n0-computer/iroh/issues/4747
 [w3irdrobot]: https://github.com/w3irdrobot
 [sk]: https://github.com/shubham-kaushal
