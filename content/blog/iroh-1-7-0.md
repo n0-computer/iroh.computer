@@ -106,9 +106,9 @@ See [PR #4765] for more details.
 
 n0's public servers have been updated to use `X25519MLKEM768`.
 
-### Dedicated Relays
+### Hosted Relays
 
-We'll be applying a security update to all dedicated relays on [date]. Your relays will update automatically, and you don't need to do anything.
+We've applied a security update to all relays hosted by number0 through [Iroh Services](https://services.iroh.computer). Your relays will update automatically, and you don't need to do anything.
 
 #### What's Changing
 
