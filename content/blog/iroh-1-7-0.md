@@ -110,7 +110,7 @@ n0's public servers have been updated to use `X25519MLKEM768`.
 
 We've applied a security update to the shared relays hosted by number0 through [Iroh Services](https://services.iroh.computer). You don't need to do anything for those.
 
-If you run dedicated relays, you'll need to update them yourself. Go to your project page, click the three-dot menu next to each relay, and select **Update**.
+If you run dedicated relays, you'll need to update them yourself. Go to your relays page, click the three-dot menu next to each relay, and select **Update**.
 
 #### What's Changing
 
