@@ -106,6 +106,21 @@ See [PR #4765] for more details.
 
 n0's public servers have been updated to use `X25519MLKEM768`.
 
+### Dedicated Relays
+
+We'll be applying a security update to all dedicated relays on [date]. Your relays will update automatically, and you don't need to do anything.
+
+#### What's Changing
+
+Your relays will move to the latest 1.x release (1.7.0). Every 1.x release is backwards compatible, so your applications will keep working as they do now. We only push automatic updates like this one for security-critical fixes. We'll never move you to a new major version, such as 2.0, without checking with you first.
+
+#### What to Expect
+
+- If you run more than one dedicated relay, or have shared relays in your relay map: you won't have any downtime. We update one relay at a time, so for a few seconds new connections might take slightly longer to set up.
+- If you run a single dedicated relay with no fallback: the relay will restart briefly. This usually takes under 20 seconds and at most about a minute. The relay mainly helps set up new connections and acts as a backup, so most users won't notice.
+
+If you'd like to avoid even that brief restart in the future, you can add our shared relays to your relay map as a fallback.
+
 ## Other Fixes
 
 - `IncomingZeroRttConnection::handshake_completed()` could return `Ok` on a resumed session even when the connection was lost before the client finished the handshake. It now returns an error, and `EndpointHooks::after_handshake` no longer runs for those connections. See [PR #4742].
